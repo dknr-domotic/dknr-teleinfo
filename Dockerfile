@@ -1,4 +1,10 @@
 
+# Build the USB reset helper (static, so it runs on any base)
+FROM alpine:3 AS usbreset
+RUN apk add --no-cache build-base linux-headers
+COPY usbreset/dknr-usbreset.c /src/dknr-usbreset.c
+RUN gcc -O2 -static -o /dknr-usbreset /src/dknr-usbreset.c
+
 # Use fix Node-red docker release
 FROM nodered/node-red:5.0
 
@@ -13,6 +19,10 @@ RUN apk add shadow
 
 # Add node red user to dialout group to access to USB port
 RUN usermod -aG dialout node-red
+
+# USB reset helper, setuid root: it only resets the USB device of a serial port node-red can open
+COPY --from=usbreset /dknr-usbreset /usr/local/bin/dknr-usbreset
+RUN chown root:root /usr/local/bin/dknr-usbreset && chmod 4755 /usr/local/bin/dknr-usbreset
 
 # Set environment variables
 ENV DKNR_USERNAME=admin \

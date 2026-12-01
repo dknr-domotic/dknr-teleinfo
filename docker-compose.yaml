@@ -37,8 +37,13 @@ services:
       - 1880:1880
     devices:
       - /dev/ttyUSB0
+    # Optional: let the watchdog reset the USB key when reopening the port is not enough
+    # (the USB device number changes after each reset, hence a volume and a rule, not a device)
+    # device_cgroup_rules:
+    #   - 'c 189:* rwm'
     volumes:
       - dknr_teleinfo:/data
+      # - /dev/bus/usb:/dev/bus/usb
     healthcheck:
       test: timeout 10s bash -c ':> /dev/tcp/127.0.0.1/1880' || exit 1
       interval: 10s
