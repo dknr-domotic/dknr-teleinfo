@@ -403,7 +403,9 @@
             "b1d0c0de7a5e0011",
             "b1d0c0de7a5e0012",
             "b1d0c0de7a5e0013",
-            "64bb6376105a17ad"
+            "64bb6376105a17ad",
+            "b1d0c0de7a5e0020",
+            "b1d0c0de7a5e0021"
         ],
         "x": 874,
         "y": 279,
@@ -3547,8 +3549,8 @@
         "z": "3f247e8940433129",
         "g": "b1d0c0de7a5e0001",
         "name": "watchdog",
-        "func": "// Watch the TIC reading of each serial port\n// input: valid frame (parse output 1), bad frame (parse output 2, catch), tick (inject)\n// output 1: FAULT entity to MQTT (0 / 1) / output 2: serial control (close then reopen the port)\n\nconst BAD_LIMIT = 5;      // consecutive bad frames before fault\nconst SILENCE = 60000;    // ms without valid frame before fault (port that already worked)\nconst RECOVER = 3;        // consecutive valid frames to clear fault\nconst RESET_MIN = 60000;  // first delay between two port resets\nconst RESET_MAX = 600000; // max delay between two port resets\nconst REOPEN = 3000;      // ms between port close and reopen\n\nconst topic = global.get('mqtt.topic', 'default') || '';\nconst source = 'teleinfo';\nconst now = Date.now();\n\nlet started = context.get('started', 'memoryOnly');\nif (typeof started !== 'number') {\n    started = now;\n    context.set('started', started, 'memoryOnly');\n}\nlet ports = context.get('ports', 'memoryOnly') || {};\n// meter address of each port, kept across restarts to detect a port that never comes back\nlet known = context.get('known', 'default') || {};\n\nfunction state(port) {\n    if (typeof ports[port] !== 'object') {\n        ports[port] = { 'bad': 0, 'good': 0, 'last': started, 'fault': 0, 'resets': 0, 'next': 0, 'reason': '' };\n    }\n\n    return ports[port];\n}\n\n// Frame received\nif (msg.topic !== 'tick' && typeof msg.port === 'string' && msg.port !== '') {\n    const s = state(msg.port);\n    const p = msg.payload;\n    if (typeof p === 'object' && p !== null && typeof p.ADCO === 'object' && p.ADCO.raw) {\n        s.bad = 0;\n        s.good++;\n        s.last = now;\n        if (known[msg.port] !== p.ADCO.raw) {\n            known[msg.port] = p.ADCO.raw;\n            context.set('known', known, 'default');\n        }\n        if (s.fault === 1 && s.good >= RECOVER) {\n            s.fault = 0;\n            s.resets = 0;\n            s.next = 0;\n            node.warn('TIC ' + msg.port + ' : lecture rétablie');\n        }\n    } else {\n        s.bad++;\n        s.good = 0;\n        s.reason = String(p);\n    }\n}\n\nlet text = [];\nlet fill = 'green';\nfor (const port of new Set([...Object.keys(known), ...Object.keys(ports)])) {\n    const s = state(port);\n    const adco = known[port] || '';\n\n    // Enter fault\n    if (s.fault === 0 && (s.bad >= BAD_LIMIT || (adco !== '' && now - s.last > SILENCE))) {\n        s.fault = 1;\n        s.good = 0;\n        s.resets = 0;\n        s.next = now;\n        node.warn('TIC ' + port + ' : lecture en défaut, ' + (s.bad >= BAD_LIMIT\n            ? s.bad + ' trames mal décodées (' + s.reason + ')'\n            : 'aucune trame valide depuis ' + Math.round((now - s.last) / 1000) + ' s'));\n    }\n\n    // Reset the port: close then reopen it, like unplugging the USB cable\n    if (s.fault === 1 && now >= s.next) {\n        node.send([null, { 'port': port, 'payload': { 'enabled': false } }]);\n        setTimeout(() => node.send([null, { 'port': port, 'payload': { 'enabled': true } }]), REOPEN);\n        s.resets++;\n        s.bad = 0;\n        s.next = now + Math.min(RESET_MIN * Math.pow(2, s.resets - 1), RESET_MAX);\n        node.warn('TIC ' + port + ' : réouverture du port (essai ' + s.resets + ')');\n    }\n\n    // Publish on change (and after the daily reset of last values)\n    const key = 'last[\"' + adco + '_FAULT\"]';\n    if (adco !== '' && topic !== '' && flow.get(key, 'memoryOnly') !== String(s.fault)) {\n        flow.set(key, String(s.fault), 'memoryOnly');\n        node.send([{\n            'topic': [topic, 'get', source, adco, 'FAULT'].join('/'),\n            'payload': String(s.fault)\n        }, null]);\n    }\n\n    if (s.fault === 1) {\n        fill = 'red';\n    }\n    text.push(port.replace('/dev/', '') + (s.fault === 1 ? ' défaut (' + s.resets + ')' : ' ok'));\n}\n\ncontext.set('ports', ports, 'memoryOnly');\nnode.status({ 'fill': fill, 'shape': 'dot', 'text': text.length ? text.join(', ') : 'en attente' });\n\nreturn;",
-        "outputs": 2,
+        "func": "// Watch the TIC reading of each serial port\n// input: valid frame (parse output 1), bad frame (parse output 2, catch), tick (inject)\n// output 1: FAULT entity to MQTT (0 / 1) / output 2: serial control (close then reopen the port)\n// output 3: USB reset of the port (exec dknr-usbreset), when reopening alone did not work\n\nconst BAD_LIMIT = 5;      // consecutive bad frames before fault\nconst SILENCE = 60000;    // ms without valid frame before fault (port that already worked)\nconst RECOVER = 3;        // consecutive valid frames to clear fault\nconst RESET_MIN = 60000;  // first delay between two port resets\nconst RESET_MAX = 600000; // max delay between two port resets\nconst REOPEN = 3000;      // ms between port close and reopen\nconst USB_AFTER = 2;      // failed reopenings before also resetting the USB key\nconst USB_REOPEN = 8000;  // ms between port close and reopen with a USB reset (the key comes back)\n\nconst topic = global.get('mqtt.topic', 'default') || '';\nconst source = 'teleinfo';\nconst now = Date.now();\n\nlet started = context.get('started', 'memoryOnly');\nif (typeof started !== 'number') {\n    started = now;\n    context.set('started', started, 'memoryOnly');\n}\nlet ports = context.get('ports', 'memoryOnly') || {};\n// meter address of each port, kept across restarts to detect a port that never comes back\nlet known = context.get('known', 'default') || {};\n\nfunction state(port) {\n    if (typeof ports[port] !== 'object') {\n        ports[port] = { 'bad': 0, 'good': 0, 'last': started, 'fault': 0, 'resets': 0, 'next': 0, 'reason': '' };\n    }\n\n    return ports[port];\n}\n\n// Frame received\nif (msg.topic !== 'tick' && typeof msg.port === 'string' && msg.port !== '') {\n    const s = state(msg.port);\n    const p = msg.payload;\n    if (typeof p === 'object' && p !== null && typeof p.ADCO === 'object' && p.ADCO.raw) {\n        s.bad = 0;\n        s.good++;\n        s.last = now;\n        if (known[msg.port] !== p.ADCO.raw) {\n            known[msg.port] = p.ADCO.raw;\n            context.set('known', known, 'default');\n        }\n        if (s.fault === 1 && s.good >= RECOVER) {\n            s.fault = 0;\n            s.resets = 0;\n            s.next = 0;\n            node.warn('TIC ' + msg.port + ' : lecture rétablie');\n        }\n    } else {\n        s.bad++;\n        s.good = 0;\n        s.reason = String(p);\n    }\n}\n\nlet text = [];\nlet fill = 'green';\nfor (const port of new Set([...Object.keys(known), ...Object.keys(ports)])) {\n    const s = state(port);\n    const adco = known[port] || '';\n\n    // Enter fault\n    if (s.fault === 0 && (s.bad >= BAD_LIMIT || (adco !== '' && now - s.last > SILENCE))) {\n        s.fault = 1;\n        s.good = 0;\n        s.resets = 0;\n        s.next = now;\n        node.warn('TIC ' + port + ' : lecture en défaut, ' + (s.bad >= BAD_LIMIT\n            ? s.bad + ' trames mal décodées (' + s.reason + ')'\n            : 'aucune trame valide depuis ' + Math.round((now - s.last) / 1000) + ' s'));\n    }\n\n    // Reset the port: close then reopen it, and after a few failures reset the USB key too, like unplugging it\n    if (s.fault === 1 && now >= s.next) {\n        const usb = s.resets >= USB_AFTER;\n        node.send([null, { 'port': port, 'payload': { 'enabled': false } }, null]);\n        if (usb) {\n            setTimeout(() => node.send([null, null, { 'port': port, 'payload': port }]), 1000);\n        }\n        setTimeout(() => node.send([null, { 'port': port, 'payload': { 'enabled': true } }, null]), usb ? USB_REOPEN : REOPEN);\n        s.resets++;\n        s.bad = 0;\n        s.next = now + Math.min(RESET_MIN * Math.pow(2, s.resets - 1), RESET_MAX);\n        node.warn('TIC ' + port + ' : ' + (usb ? 'reset USB et réouverture' : 'réouverture') + ' du port (essai ' + s.resets + ')');\n    }\n\n    // Publish on change (and after the daily reset of last values)\n    const key = 'last[\"' + adco + '_FAULT\"]';\n    if (adco !== '' && topic !== '' && flow.get(key, 'memoryOnly') !== String(s.fault)) {\n        flow.set(key, String(s.fault), 'memoryOnly');\n        node.send([{\n            'topic': [topic, 'get', source, adco, 'FAULT'].join('/'),\n            'payload': String(s.fault)\n        }, null, null]);\n    }\n\n    if (s.fault === 1) {\n        fill = 'red';\n    }\n    text.push(port.replace('/dev/', '') + (s.fault === 1 ? ' défaut (' + s.resets + ')' : ' ok'));\n}\n\ncontext.set('ports', ports, 'memoryOnly');\nnode.status({ 'fill': fill, 'shape': 'dot', 'text': text.length ? text.join(', ') : 'en attente' });\n\nreturn;",
+        "outputs": 3,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -3563,8 +3565,53 @@
             ],
             [
                 "b1d0c0de7a5e0006"
+            ],
+            [
+                "b1d0c0de7a5e0020"
             ]
         ]
+    },
+    {
+        "id": "b1d0c0de7a5e0020",
+        "type": "exec",
+        "z": "3f247e8940433129",
+        "g": "b1d0c0de7a5e0001",
+        "command": "/usr/local/bin/dknr-usbreset",
+        "addpay": "payload",
+        "append": "",
+        "useSpawn": "false",
+        "timer": "20",
+        "winHide": false,
+        "oldrc": false,
+        "name": "usb reset",
+        "x": 1340,
+        "y": 540,
+        "wires": [
+            [
+                "b1d0c0de7a5e0021"
+            ],
+            [
+                "b1d0c0de7a5e0021"
+            ],
+            []
+        ]
+    },
+    {
+        "id": "b1d0c0de7a5e0021",
+        "type": "function",
+        "z": "3f247e8940433129",
+        "g": "b1d0c0de7a5e0001",
+        "name": "usb reset - log",
+        "func": "// Result of dknr-usbreset (stdout or stderr) in the Node-RED log\nconst text = String(msg.payload ?? '').trim();\nif (text !== '') {\n    node.warn('TIC ' + (msg.port || '') + ' : ' + text);\n    node.status({ 'fill': /reset$/.test(text) ? 'green' : 'red', 'shape': 'dot', 'text': text });\n}\n\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1510,
+        "y": 540,
+        "wires": []
     },
     {
         "id": "b1d0c0de7a5e0005",

@@ -80,10 +80,24 @@ Quelques remarques :
 Après une microcoupure ou un incident sur la machine hôte (par exemple une VM Proxmox dont le port USB est partagé), la lecture de la TIC peut rester bloquée ou ne donner que des trames illisibles. dknr-teleinfo surveille donc chaque port série :
 
 * le port passe **en défaut** après **5 trames mal décodées** de suite, ou **60 secondes sans trame valide** sur un port qui a déjà fonctionné (même après un redémarrage du conteneur) ;
-* en défaut, le port est **fermé puis rouvert** automatiquement, comme si le câble USB était débranché puis rebranché. Sans retour à la normale, la réouverture est retentée après 1, 2, 4 et 8 minutes, puis toutes les 10 minutes ;
+* en défaut, le port est **fermé puis rouvert** automatiquement. Sans retour à la normale, la réouverture est retentée après 1, 2, 4 et 8 minutes, puis toutes les 10 minutes ;
+* à partir de la troisième tentative, la **clé USB est aussi réinitialisée** (reset USB), comme si elle était débranchée puis rebranchée, si le conteneur y a accès (voir ci-dessous) ;
 * le défaut est levé après **3 trames valides** de suite.
 
 L'état est publié sur MQTT avec l'entité **FAULT** (`dknr/get/teleinfo/<ADCO>/FAULT`) : `1` en défaut, `0` quand la lecture est normale. Elle est déclarée en discovery DKNR (type binaire) et Home Assistant (binary_sensor de type « problem ») ; vous pouvez vous en servir comme alerte dans votre domotique.
+
+#### Reset de la clé USB
+
+Certaines clés téléinfo se bloquent complètement : rouvrir le port ou redémarrer le conteneur ne suffit plus, seul un débranchement les relance. Pour que dknr-teleinfo puisse les réinitialiser lui-même, partagez le bus USB avec le conteneur en décommentant ces lignes du docker-compose :
+
+```yaml
+    device_cgroup_rules:
+      - 'c 189:* rwm'
+    volumes:
+      - /dev/bus/usb:/dev/bus/usb
+```
+
+Le reset est fait par le petit programme `dknr-usbreset` de l'image, qui ne peut réinitialiser que la clé USB d'un port série que Node-RED a déjà le droit d'ouvrir. Sans ces lignes, rien ne change : le reset échoue simplement et le résultat apparaît dans le journal de Node-RED. Dans une VM Proxmox, le reset est transmis à la clé partagée avec la VM.
 
 Si le défaut persiste malgré les réouvertures, la clé USB n'est probablement plus visible sous le même nom, par exemple quand elle revient en `/dev/ttyUSB1` sur la machine hôte. Il faut alors redémarrer le conteneur, ou débrancher et rebrancher la clé. Quelques conseils pour limiter ce cas :
 
