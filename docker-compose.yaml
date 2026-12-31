@@ -8,6 +8,11 @@
 # - DKNR_INFLUX_URL (default: http://dknr_teleinfo_influxdb:8086)
 # - DKNR_INFLUX_ORG (default: dknr)
 # - DKNR_INFLUX_BUCKET (default: teleinfo)
+# Optional MQTT broker settings, when set they win over the "Configurer" page:
+# - DKNR_MQTT_HOST
+# - DKNR_MQTT_PORT
+# - DKNR_MQTT_USERNAME
+# - DKNR_MQTT_PASSWORD
 #
 name: DKNRTeleinfo
 
@@ -29,6 +34,10 @@ services:
       DKNR_USERNAME: ${DKNR_USERNAME}
       DKNR_PASSWORD: ${DKNR_PASSWORD}
       DKNR_SECRET: ${DKNR_SECRET}
+      DKNR_MQTT_HOST: ${DKNR_MQTT_HOST:-}
+      DKNR_MQTT_PORT: ${DKNR_MQTT_PORT:-}
+      DKNR_MQTT_USERNAME: ${DKNR_MQTT_USERNAME:-}
+      DKNR_MQTT_PASSWORD: ${DKNR_MQTT_PASSWORD:-}
       DKNR_INFLUX_URL: ${DKNR_INFLUX_URL:-http://dknr_teleinfo_influxdb:8086}
       DKNR_INFLUX_TOKEN: ${DKNR_INFLUX_TOKEN:-dknr-teleinfo-influxdb-token}
       DKNR_INFLUX_ORG: ${DKNR_INFLUX_ORG:-dknr}

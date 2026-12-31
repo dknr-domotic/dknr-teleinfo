@@ -53,6 +53,21 @@ Utilisez le fichier docker-compose.yaml à la racine du dépôt en fournissant l
 * **DKNR_PASSWORD** : mot de passe de l'interface node-red.
 * **DKNR_SECRET**   : un mot secret pour encrypter les credits.
 
+### Connexion au broker MQTT
+
+La connexion se règle dans la page **Configurer** du tableau de bord. Elle peut aussi venir de la stack, avec ces variables facultatives :
+
+| Variable | Rôle |
+|---|---|
+| **DKNR_MQTT_HOST** | adresse du broker |
+| **DKNR_MQTT_PORT** | port du broker |
+| **DKNR_MQTT_USERNAME** | utilisateur |
+| **DKNR_MQTT_PASSWORD** | mot de passe |
+
+* Une variable renseignée remplace, à chaque démarrage, la valeur de la page **Configurer**, qui indique alors ce qui vient de la stack. Une variable vide ou absente ne change rien.
+* Sur une installation neuve, **DKNR_MQTT_HOST** suffit à activer la connexion. Sinon, la case **Activation** de la page **Configurer** garde la main.
+* Si une variable est retirée, la dernière valeur reste enregistrée.
+
 ### Historique de consommation (InfluxDB)
 
 Le fichier docker-compose démarre aussi un conteneur **InfluxDB 2** (`dknr_teleinfo_influxdb`) qui conserve toutes les valeurs relevées : une mesure par minute et par compteur, sans limite de durée. La page **Historique** du tableau de bord affiche l'énergie consommée par heure (24 dernières heures), par jour (7 derniers jours), par mois (12 derniers mois) et par an.

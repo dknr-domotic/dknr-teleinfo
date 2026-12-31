@@ -74,12 +74,13 @@
             "cb1df53c54f13e38",
             "792ebb13855d873a",
             "a61e338a90e40454",
-            "c297ed9921b099ac"
+            "c297ed9921b099ac",
+            "5d1c0e7ab94f2630"
         ],
         "x": 104,
         "y": 939,
         "w": 912,
-        "h": 82
+        "h": 122
     },
     {
         "id": "3a2875dc467c5814",
@@ -1098,6 +1099,31 @@
         ]
     },
     {
+        "id": "5d1c0e7ab94f2630",
+        "type": "ui-template",
+        "z": "80d735b541c47847",
+        "g": "55c32eac6f750705",
+        "group": "4c116fe2697e0aa9",
+        "page": "",
+        "ui": "",
+        "name": "ui - mqtt - stack",
+        "order": 2,
+        "width": 0,
+        "height": 0,
+        "head": "",
+        "format": "<template>\n    <p v-if=\"msg?.payload\">\n        Réglé par la stack Docker : <strong>{{ msg.payload }}</strong>. À changer dans la stack, pas ici.\n    </p>\n</template>\n",
+        "storeOutMessages": true,
+        "passthru": false,
+        "resendOnRefresh": true,
+        "templateScope": "local",
+        "className": "",
+        "x": 480,
+        "y": 1020,
+        "wires": [
+            []
+        ]
+    },
+    {
         "id": "cb1df53c54f13e38",
         "type": "link in",
         "z": "80d735b541c47847",
@@ -1406,7 +1432,7 @@
         "z": "80d735b541c47847",
         "g": "9d1da43b0436ef48",
         "name": "app",
-        "func": "delete msg.filename;\n\nif (typeof global.get('describe', 'memoryOnly') !== 'object') {\n    global.set('describe', {}, 'memoryOnly')\n}\n\nlet describe = global.get('describe', 'memoryOnly');\n\nif (typeof msg.payload === 'object') {\n    describe.app = {\n        'title': msg.payload.description.slice(5) || '', // remove \"DKNR \"\n        'version' : msg.payload.version || '',\n        'git': msg.payload.name || '',\n        'mdi': 'transmission-tower'\n    };\n}\n\ndescribe.mqtt = {\n    'host': '',\n    'port': 1883,\n    'username': '',\n    'password': '',\n    'topic': 'dknr',\n    'enabled': false,\n    'homeassistant': 'homeassistant',\n    'lang': 'fr'\n};\n\nreturn msg;",
+        "func": "delete msg.filename;\n\nif (typeof global.get('describe', 'memoryOnly') !== 'object') {\n    global.set('describe', {}, 'memoryOnly')\n}\n\nlet describe = global.get('describe', 'memoryOnly');\n\nif (typeof msg.payload === 'object') {\n    describe.app = {\n        'title': msg.payload.description.slice(5) || '', // remove \"DKNR \"\n        'version' : msg.payload.version || '',\n        'git': msg.payload.name || '',\n        'mdi': 'transmission-tower'\n    };\n}\n\ndescribe.mqtt = {\n    'host': '',\n    'port': 1883,\n    'username': '',\n    'password': '',\n    'topic': 'dknr',\n    'enabled': false,\n    'homeassistant': 'homeassistant',\n    'lang': 'fr'\n};\n\n// Broker settings from the stack (DKNR_MQTT_*): when set, they win over the \"Configurer\" page\nconst stack = { };\nconst text = (name) => String(env.get(name) || '');\nif (text('DKNR_MQTT_HOST').trim() !== '') {\n    stack.host = text('DKNR_MQTT_HOST').trim();\n}\nif (text('DKNR_MQTT_PORT').trim() !== '') {\n    const port = Number(text('DKNR_MQTT_PORT'));\n    if (Number.isInteger(port) && port > 0 && port < 65536) {\n        stack.port = port;\n    } else {\n        node.warn('DKNR_MQTT_PORT is not a valid port, ignored');\n    }\n}\nif (text('DKNR_MQTT_USERNAME').trim() !== '') {\n    stack.username = text('DKNR_MQTT_USERNAME').trim();\n}\nif (text('DKNR_MQTT_PASSWORD') !== '') {\n    stack.password = text('DKNR_MQTT_PASSWORD');\n}\ndescribe.mqttStack = stack;\n\nif (Object.keys(stack).length > 0) {\n    // First start without any saved settings: a broker address is enough to connect\n    const saved = global.get('mqtt', 'default') || { 'enabled': typeof stack.host === 'string' };\n    global.set('mqtt', { ...describe.mqtt, ...saved, ...stack }, 'default');\n}\n\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -1769,8 +1795,8 @@
         "z": "80d735b541c47847",
         "g": "55c32eac6f750705",
         "name": "read",
-        "func": "msg.payload = { ...(global.get('describe.mqtt', 'memoryOnly') || {}), ...(global.get('mqtt', 'default') || {}) };\n\nreturn msg;",
-        "outputs": 1,
+        "func": "const stack = global.get('describe.mqttStack', 'memoryOnly') || { };\n\nmsg.payload = { ...(global.get('describe.mqtt', 'memoryOnly') || { }), ...(global.get('mqtt', 'default') || { }) };\n\n// The password of the stack is not sent to the page\nif (typeof stack.password === 'string') {\n    msg.payload.password = '';\n}\n\n// Settings that come from the stack, shown under the form\nconst labels = { 'host': 'adresse du broker', 'port': 'port', 'username': 'utilisateur', 'password': 'mot de passe' };\n\nreturn [msg, { 'payload': Object.keys(labels).filter((key) => key in stack).map((key) => labels[key]).join(', ') }];",
+        "outputs": 2,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -1781,6 +1807,9 @@
         "wires": [
             [
                 "3bc2a58fc596c187"
+            ],
+            [
+                "5d1c0e7ab94f2630"
             ]
         ]
     },
@@ -1790,7 +1819,7 @@
         "z": "80d735b541c47847",
         "g": "55c32eac6f750705",
         "name": "data",
-        "func": "global.set('mqtt', msg.payload, 'default');\n\nreturn msg;",
+        "func": "// Settings that come from the stack (DKNR_MQTT_*) are not changed from the page\nglobal.set('mqtt', { ...msg.payload, ...(global.get('describe.mqttStack', 'memoryOnly') || { }) }, 'default');\n\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
